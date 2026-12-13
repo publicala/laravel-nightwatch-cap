@@ -4,6 +4,20 @@ All notable changes to `publicala/laravel-nightwatch-cap`.
 
 The top `## ` header is always the most recent version (`## vX.Y.Z`, exact), and that header is the source of truth the release workflow reads. Adding a new top block to this file is what cuts a release.
 
+## v0.5.0
+
+### Fixed
+
+- **Records carry the deployment when the config was cached in a build step.** A platform that caches the config before it names the deploy, such as Laravel Cloud with `php artisan optimize` in the build commands, left `nightwatch.deployment` empty, and every record went out without a deployment. When Nightwatch holds none, the package reads `NIGHTWATCH_DEPLOY`, `LARAVEL_CLOUD_DEPLOY_UUID`, `FORGE_DEPLOY_COMMIT` and `VAPOR_COMMIT_HASH`, in that order, from the environment of the process as its provider boots. A lookup that fails logs `nightwatch.deployment_unset` and the application boots.
+
+### Changed
+
+- **The package needs `laravel/nightwatch` 1.30.4 or later.** From that release Nightwatch reads the server name as the process starts when `nightwatch.server` is null, so records name the host that runs the application. Before, a config cached in a build step named the build host.
+
+### Upgrade
+
+Run `composer require publicala/laravel-nightwatch-cap:^0.5 -W`. It moves `laravel/nightwatch` to 1.30.4 or later too, when the application's own constraint allows that release. An application whose own `config/nightwatch.php` sets `server` with `gethostname()` as the default still caches the build host's name. Change the line to `'server' => env('NIGHTWATCH_SERVER'),`.
+
 ## v0.4.0
 
 ### Changed

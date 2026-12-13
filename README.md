@@ -10,7 +10,7 @@ Laravel Nightwatch bills events per organization and pauses ingestion for every 
 composer require publicala/laravel-nightwatch-cap
 ```
 
-It needs `laravel/nightwatch` 1.30 or later, Laravel 12.61 or later, and PHP 8.4 or later.
+It needs `laravel/nightwatch` 1.30.4 or later, Laravel 12.61 or later, and PHP 8.4 or later.
 
 ## What it does
 
@@ -81,6 +81,28 @@ The count is what the application tried to send, the batches the cap dropped inc
 The package never lowers the count. To resume sending before the month rolls over, raise `nightwatch.monthly_event_limit` above the count and restart every process that booted with the old limit (`queue:restart`, `octane:reload`). A lower sample rate only slows the count toward the next limit.
 
 An application that runs no scheduler gets no alerts. A threshold crossed after a month's last run is not reported, since the next run reads the new month's count.
+
+## Deployment and server under a config cached at build
+
+Nightwatch tags every record it sends, except a user record, with a deployment and a server. Its config reads the deployment from `NIGHTWATCH_DEPLOY`, or from the variable Laravel Cloud, Forge or Vapor sets. A platform that runs `php artisan optimize` or `config:cache` in a build step, before it names the deploy, caches no deployment, and every record goes out without one.
+
+When Nightwatch holds no deployment, the package reads the same variables, in the same order, from the environment of the process that runs the application, and the records carry the first one that holds a name. A variable set to nothing, `true`, `false` or `null` holds none.
+
+- **A deployment the config holds wins.** The package reads the environment only when `nightwatch.deployment` holds nothing, both when Nightwatch registers and when the package boots.
+- **Only the variables of the process count.** Laravel does not load `.env` once the config is cached, so a variable that lives only in that file is not read. Laravel Cloud sets `LARAVEL_CLOUD_DEPLOY_UUID` on the process.
+- **The deployment is set as the package's provider boots.** A record that another provider creates before then carries none.
+- **A deployment longer than 255 bytes is cut** to the length Nightwatch stores.
+- **A lookup that fails stops no boot.** The package reads the deployment from, and writes it to, state that Nightwatch marks internal. When a Nightwatch release moves it, records go out without a deployment and each process logs one warning as it boots. A logger that fails is ignored.
+
+  ```text
+  nightwatch.deployment_unset {"reason":"lookup_failed","exception":"..."}
+  ```
+
+The server needs nothing from the package. From 1.30.4, Nightwatch reads the host name as the process starts when `nightwatch.server` is null, so records name the host that runs the application. An application whose own `config/nightwatch.php` sets `server` with `gethostname()` as the default caches the build host's name. Write the line as Nightwatch's config does, and leave `NIGHTWATCH_SERVER` unset at build: a variable set to nothing caches an empty name, and Nightwatch sends it.
+
+```php
+'server' => env('NIGHTWATCH_SERVER'),
+```
 
 ## Configuration
 

@@ -25,6 +25,8 @@ final class NightwatchCapServiceProvider extends ServiceProvider
     {
         $this->app->make(Dispatcher::class)->listen(IngestingEvents::class, MonthlyEventCap::class);
 
+        new ProcessDeployment($this->app)->giveToNightwatch();
+
         if (! $this->app->runningInConsole()) {
             return;
         }
