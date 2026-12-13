@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Laravel\Nightwatch\Core;
 use Laravel\Nightwatch\Facades\Nightwatch;
@@ -57,7 +58,7 @@ beforeEach(fn () => forgetDeploymentVariables());
 
 afterEach(fn () => forgetDeploymentVariables());
 
-it("reads the variables Nightwatch's config reads the deployment from, in its order", function (): void {
+it("lists the variables Nightwatch's config reads the deployment from, in its order", function (): void {
     expect(deploymentVariablesOfNightwatch())->toBe(ProcessDeployment::VARIABLES);
 });
 
@@ -75,12 +76,12 @@ it('sends the first variable that is set', function (int $firstSet): void {
     expect(recordOfBootedApplication()['deploy'])->toBe('deploy-from-'.ProcessDeployment::VARIABLES[$firstSet]);
 })->with(array_keys(ProcessDeployment::VARIABLES));
 
-it('reads past a variable that is set to nothing', function (): void {
-    $_SERVER['NIGHTWATCH_DEPLOY'] = '';
+it('reads past a variable that holds no name', function (string $value): void {
+    $_SERVER['NIGHTWATCH_DEPLOY'] = $value;
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
 
     expect(recordOfBootedApplication()['deploy'])->toBe('deploy-a1b2');
-});
+})->with(['', 'true', 'false', 'null', '(empty)']);
 
 it('keeps the deployment Nightwatch read from the config', function (): void {
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-from-environment';
@@ -123,31 +124,51 @@ it('leaves a record that another provider creates before the package boots witho
     $ingest = new RecordingIngest;
 
     $this->bootWithNightwatch(['deployment' => null], fn () => reportThroughNightwatch($ingest));
+    reportThroughNightwatch($ingest);
 
-    expect($ingest->buffered[0]['deploy'])->toBe('');
+    expect(array_column($ingest->buffered, 'deploy'))->toBe(['', 'deploy-a1b2']);
 });
 
 it("boots the application and logs a warning when Nightwatch's state is not where the package reads it", function (): void {
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
-    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null]);
-    $nightwatch = resolve(Core::class);
-    unset($nightwatch->executionState);
 
-    Log::shouldReceive('warning')
-        ->once()
-        ->with('nightwatch.deployment_unset', Mockery::on(fn (array $context): bool => $context['reason'] === 'lookup_failed' && str_contains((string) $context['exception'], 'executionState')));
+    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null], function (): void {
+        unset(resolve(Core::class)->executionState);
 
-    new ProcessDeployment()->giveTo($nightwatch);
+        Log::shouldReceive('warning')
+            ->once()
+            ->with('nightwatch.deployment_unset', Mockery::on(fn (array $context): bool => $context['reason'] === 'lookup_failed' && str_contains((string) $context['exception'], 'executionState')));
+    });
+
+    expect(app()->isBooted())->toBeTrue();
 });
 
 it('boots the application even when the logger fails', function (): void {
-    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null]);
-    $nightwatch = resolve(Core::class);
-    unset($nightwatch->executionState);
-    Log::shouldReceive('warning')->andThrow(new RuntimeException('Disk full'));
+    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null], function (): void {
+        unset(resolve(Core::class)->executionState);
 
-    new ProcessDeployment()->giveTo($nightwatch);
-})->throwsNoExceptions();
+        Log::shouldReceive('warning')->once()->andThrow(new RuntimeException('Disk full'));
+    });
+
+    expect(app()->isBooted())->toBeTrue();
+});
+
+it('logs a warning when the container cannot give Nightwatch', function (): void {
+    $container = new Container;
+    $container->bind(Core::class, fn (): never => throw new RuntimeException('Nightwatch is not available.'));
+
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('nightwatch.deployment_unset', ['reason' => 'lookup_failed', 'exception' => 'Nightwatch is not available.']);
+
+    new ProcessDeployment($container)->giveToNightwatch();
+});
+
+it('does nothing when Nightwatch is not bound', function (): void {
+    Log::shouldReceive('warning')->never();
+
+    new ProcessDeployment(new Container)->giveToNightwatch();
+});
 
 it('sends the name of the host that runs the process when the config holds no server', function (): void {
     expect(recordOfBootedApplication(['server' => null])['server'])->toBe(gethostname());

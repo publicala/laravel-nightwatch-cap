@@ -84,15 +84,15 @@ An application that runs no scheduler gets no alerts. A threshold crossed after 
 
 ## Deployment and server under a config cached at build
 
-Nightwatch tags each request, command, job, scheduled task, query, exception, log and other event record with a deployment and a server. Its config reads the deployment from `NIGHTWATCH_DEPLOY`, or from the variable Laravel Cloud, Forge or Vapor sets. A platform that runs `php artisan optimize` or `config:cache` in a build step, before it names the deploy, caches no deployment, and every record goes out without one.
+Nightwatch tags every record it sends, except a user record, with a deployment and a server. Its config reads the deployment from `NIGHTWATCH_DEPLOY`, or from the variable Laravel Cloud, Forge or Vapor sets. A platform that runs `php artisan optimize` or `config:cache` in a build step, before it names the deploy, caches no deployment, and every record goes out without one.
 
-When Nightwatch holds no deployment, the package reads the same variables, in the same order, from the environment of the process that runs the application, and the records carry the first one that holds a value.
+When Nightwatch holds no deployment, the package reads the same variables, in the same order, from the environment of the process that runs the application, and the records carry the first one that holds a name. A variable set to nothing, `true`, `false` or `null` holds none.
 
 - **A deployment the config holds wins.** The package reads the environment only when `nightwatch.deployment` holds nothing, both when Nightwatch registers and when the package boots.
 - **Only the variables of the process count.** Laravel does not load `.env` once the config is cached, so a variable that lives only in that file is not read. Laravel Cloud sets `LARAVEL_CLOUD_DEPLOY_UUID` on the process.
-- **The deployment is set as the package's provider boots.** A record that another provider creates before then carries none. Requests, commands, jobs and scheduled tasks are recorded when they end, so they carry it.
+- **The deployment is set as the package's provider boots.** A record that another provider creates before then carries none.
 - **A deployment longer than 255 bytes is cut** to the length Nightwatch stores.
-- **A lookup that fails stops no boot.** The package reads the deployment from, and writes it to, state that Nightwatch marks internal. When a Nightwatch release moves it, records go out without a deployment and each process logs one warning as it boots:
+- **A lookup that fails stops no boot.** The package reads the deployment from, and writes it to, state that Nightwatch marks internal. When a Nightwatch release moves it, records go out without a deployment and each process logs one warning as it boots. A logger that fails is ignored.
 
   ```text
   nightwatch.deployment_unset {"reason":"lookup_failed","exception":"..."}

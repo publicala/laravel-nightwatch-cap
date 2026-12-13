@@ -12,11 +12,11 @@ The top `## ` header is always the most recent version (`## vX.Y.Z`, exact), and
 
 ### Changed
 
-- **The package needs `laravel/nightwatch` 1.30.4 or later.** From that release Nightwatch reads the server name as the process starts, so records name the host that runs the application. Before, a config cached in a build step named the build host.
+- **The package needs `laravel/nightwatch` 1.30.4 or later.** From that release Nightwatch reads the server name as the process starts when `nightwatch.server` is null, so records name the host that runs the application. Before, a config cached in a build step named the build host.
 
 ### Upgrade
 
-Composer updates `laravel/nightwatch` to 1.30.4 or later with the package (`composer update publicala/laravel-nightwatch-cap --with-dependencies`). An application whose own `config/nightwatch.php` sets `server` with `gethostname()` as the default still caches the build host's name. Change the line to `'server' => env('NIGHTWATCH_SERVER'),`.
+Run `composer require publicala/laravel-nightwatch-cap:^0.5 -W`. It moves `laravel/nightwatch` to 1.30.4 or later too, when the application's own constraint allows that release. An application whose own `config/nightwatch.php` sets `server` with `gethostname()` as the default still caches the build host's name. Change the line to `'server' => env('NIGHTWATCH_SERVER'),`.
 
 ## v0.4.0
 
