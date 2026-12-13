@@ -8,7 +8,7 @@ The top `## ` header is always the most recent version (`## vX.Y.Z`, exact), and
 
 ### Fixed
 
-- **Records carry the deployment when the config was cached in a build step.** A platform that caches the config before it names the deploy, such as Laravel Cloud with `php artisan optimize` in the build commands, left `nightwatch.deployment` empty, and every record went out without a deployment. When Nightwatch holds none, the package reads `NIGHTWATCH_DEPLOY`, `LARAVEL_CLOUD_DEPLOY_UUID`, `FORGE_DEPLOY_COMMIT` and `VAPOR_COMMIT_HASH`, in that order, from the environment of the process as its provider boots.
+- **Records carry the deployment when the config was cached in a build step.** A platform that caches the config before it names the deploy, such as Laravel Cloud with `php artisan optimize` in the build commands, left `nightwatch.deployment` empty, and every record went out without a deployment. When Nightwatch holds none, the package reads `NIGHTWATCH_DEPLOY`, `LARAVEL_CLOUD_DEPLOY_UUID`, `FORGE_DEPLOY_COMMIT` and `VAPOR_COMMIT_HASH`, in that order, from the environment of the process as its provider boots. A lookup that fails logs `nightwatch.deployment_unset` and the application boots.
 
 ### Changed
 

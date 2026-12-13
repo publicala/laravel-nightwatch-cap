@@ -7,13 +7,10 @@ namespace Publicala\NightwatchCap;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Events\Dispatcher;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Env;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Nightwatch\Console\Sample;
 use Laravel\Nightwatch\Core;
 use Laravel\Nightwatch\Events\IngestingEvents;
-use Laravel\Nightwatch\Types\Str;
 use Publicala\NightwatchCap\Console\ReportCapAlerts;
 
 final class NightwatchCapServiceProvider extends ServiceProvider
@@ -24,16 +21,13 @@ final class NightwatchCapServiceProvider extends ServiceProvider
      */
     private const array ALERT_MINUTES = [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59];
 
-    /**
-     * The variables Nightwatch's config reads the deployment from, in its order.
-     */
-    private const array DEPLOYMENT_VARIABLES = ['NIGHTWATCH_DEPLOY', 'LARAVEL_CLOUD_DEPLOY_UUID', 'FORGE_DEPLOY_COMMIT', 'VAPOR_COMMIT_HASH'];
-
     public function boot(): void
     {
         $this->app->make(Dispatcher::class)->listen(IngestingEvents::class, MonthlyEventCap::class);
 
-        $this->readDeploymentFromProcessEnvironment();
+        if ($this->app->bound(Core::class)) {
+            (new ProcessDeployment)->giveTo($this->app->make(Core::class));
+        }
 
         if (! $this->app->runningInConsole()) {
             return;
@@ -50,31 +44,6 @@ final class NightwatchCapServiceProvider extends ServiceProvider
 
             $schedule->command(ReportCapAlerts::class)->hourlyAt($this->alertMinute())->tap(Sample::never());
         });
-    }
-
-    /**
-     * A config cached in a build step, before the platform names the deploy,
-     * holds no deployment. The process that runs the application has the
-     * variable, so its records carry what the config would read there.
-     */
-    private function readDeploymentFromProcessEnvironment(): void
-    {
-        if (! $this->app->bound(Core::class)) {
-            return;
-        }
-
-        $state = $this->app->make(Core::class)->executionState;
-
-        if ($state->deploy !== '') {
-            return;
-        }
-
-        $deployment = Arr::first(
-            Arr::map(self::DEPLOYMENT_VARIABLES, fn (string $variable): mixed => Env::get($variable)),
-            fn (mixed $value): bool => is_string($value) && $value !== '',
-        );
-
-        $state->deploy = Str::tinyText(is_string($deployment) ? $deployment : '');
     }
 
     /**

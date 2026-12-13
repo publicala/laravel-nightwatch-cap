@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 use Laravel\Nightwatch\Core;
 use Laravel\Nightwatch\Facades\Nightwatch;
 use Laravel\Nightwatch\NightwatchServiceProvider;
-use Publicala\NightwatchCap\NightwatchCapServiceProvider;
+use Publicala\NightwatchCap\ProcessDeployment;
 use Publicala\NightwatchCap\Tests\Support\RecordingIngest;
 
 /**
@@ -17,94 +17,138 @@ function deploymentVariablesOfNightwatch(): array
     $config = (string) file_get_contents(dirname((string) new ReflectionClass(NightwatchServiceProvider::class)->getFileName(), 2).'/config/nightwatch.php');
 
     preg_match("/'deployment' => (.+),\n/", $config, $line);
-    preg_match_all("/env\('([A-Z_]+)'/", $line[1] ?? '', $variables);
+    preg_match_all("/env\('([^']+)'/", $line[1] ?? '', $variables);
 
     return $variables[1];
 }
 
-/**
- * Boot the package as an application does, after Nightwatch built its state
- * from the config, and return a record the process sends.
- *
- * @return array<mixed>
- */
-function recordOfBootedProcess(): array
+function forgetDeploymentVariables(): void
 {
-    app()->register(NightwatchServiceProvider::class);
-    app()->register(NightwatchCapServiceProvider::class, force: true);
-
-    $ingest = new RecordingIngest;
-    resolve(Core::class)->ingest = $ingest;
-    Nightwatch::report(new RuntimeException('Out of stock.'), handled: true);
-
-    return [...$ingest->buffered, ...$ingest->sentNow][0];
+    foreach (ProcessDeployment::VARIABLES as $variable) {
+        unset($_SERVER[$variable], $_ENV[$variable]);
+        putenv($variable);
+    }
 }
 
-beforeEach(function (): void {
-    Config::set('nightwatch.enabled', true);
-    Config::set('nightwatch.token', 'test-token');
-    Config::set('nightwatch.deployment');
-});
+function reportThroughNightwatch(RecordingIngest $ingest): void
+{
+    resolve(Core::class)->ingest = $ingest;
+    Nightwatch::report(new RuntimeException('Out of stock.'), handled: true);
+}
 
-afterEach(function (): void {
-    foreach (deploymentVariablesOfNightwatch() as $variable) {
-        unset($_SERVER[$variable]);
-    }
+/**
+ * A record of an application that booted with the config a build step cached:
+ * no deployment, unless the test gives one.
+ *
+ * @param  array<string, mixed>  $nightwatch
+ * @return array<mixed>
+ */
+function recordOfBootedApplication(array $nightwatch = []): array
+{
+    test()->bootWithNightwatch(['deployment' => null, ...$nightwatch]);
+
+    $ingest = new RecordingIngest;
+    reportThroughNightwatch($ingest);
+
+    return $ingest->buffered[0];
+}
+
+beforeEach(fn () => forgetDeploymentVariables());
+
+afterEach(fn () => forgetDeploymentVariables());
+
+it("reads the variables Nightwatch's config reads the deployment from, in its order", function (): void {
+    expect(deploymentVariablesOfNightwatch())->toBe(ProcessDeployment::VARIABLES);
 });
 
 it('sends the deployment the process environment names when the config holds none', function (): void {
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
 
-    expect(recordOfBootedProcess()['deploy'])->toBe('deploy-a1b2');
+    expect(recordOfBootedApplication()['deploy'])->toBe('deploy-a1b2');
 });
 
-it("reads the variables of Nightwatch's config, the first one set winning", function (int $firstSet): void {
-    $variables = deploymentVariablesOfNightwatch();
-
-    foreach (array_slice($variables, $firstSet) as $variable) {
+it('sends the first variable that is set', function (int $firstSet): void {
+    foreach (array_slice(ProcessDeployment::VARIABLES, $firstSet) as $variable) {
         $_SERVER[$variable] = "deploy-from-{$variable}";
     }
 
-    expect(recordOfBootedProcess()['deploy'])->toBe("deploy-from-{$variables[$firstSet]}");
-})->with(fn (): array => array_keys(deploymentVariablesOfNightwatch()));
+    expect(recordOfBootedApplication()['deploy'])->toBe('deploy-from-'.ProcessDeployment::VARIABLES[$firstSet]);
+})->with(array_keys(ProcessDeployment::VARIABLES));
 
 it('reads past a variable that is set to nothing', function (): void {
     $_SERVER['NIGHTWATCH_DEPLOY'] = '';
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
 
-    expect(recordOfBootedProcess()['deploy'])->toBe('deploy-a1b2');
+    expect(recordOfBootedApplication()['deploy'])->toBe('deploy-a1b2');
 });
 
-it('keeps the deployment the config holds', function (): void {
-    Config::set('nightwatch.deployment', 'deploy-from-config');
+it('keeps the deployment Nightwatch read from the config', function (): void {
     $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-from-environment';
 
-    expect(recordOfBootedProcess()['deploy'])->toBe('deploy-from-config');
+    expect(recordOfBootedApplication(['deployment' => 'deploy-from-config'])['deploy'])->toBe('deploy-from-config');
+});
+
+it('keeps the deployment Nightwatch read from the config when the config holds none afterwards', function (): void {
+    $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-from-environment';
+    $ingest = new RecordingIngest;
+
+    $this->bootWithNightwatch(['deployment' => 'deploy-from-config'], fn () => config()->set('nightwatch.deployment'));
+    reportThroughNightwatch($ingest);
+
+    expect($ingest->buffered[0]['deploy'])->toBe('deploy-from-config');
+});
+
+it('sends the deployment a provider puts in the config after Nightwatch registered', function (): void {
+    $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-from-environment';
+    $ingest = new RecordingIngest;
+
+    $this->bootWithNightwatch(['deployment' => null], fn () => config()->set('nightwatch.deployment', 'deploy-from-config'));
+    reportThroughNightwatch($ingest);
+
+    expect($ingest->buffered[0]['deploy'])->toBe('deploy-from-config');
 });
 
 it('sends no deployment when neither the config nor the environment names one', function (): void {
-    expect(recordOfBootedProcess()['deploy'])->toBe('');
-});
-
-it('leaves a record that goes out before the package boots without a deployment', function (): void {
-    $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
-
-    app()->register(NightwatchServiceProvider::class);
-    $ingest = new RecordingIngest;
-    resolve(Core::class)->ingest = $ingest;
-    Nightwatch::report(new RuntimeException('Out of stock.'), handled: true);
-
-    expect($ingest->buffered[0]['deploy'])->toBe('');
+    expect(recordOfBootedApplication()['deploy'])->toBe('');
 });
 
 it('cuts the deployment to the 255 bytes Nightwatch stores', function (): void {
     $_SERVER['NIGHTWATCH_DEPLOY'] = str_repeat('a', 300);
 
-    expect(recordOfBootedProcess()['deploy'])->toBe(str_repeat('a', 255));
+    expect(recordOfBootedApplication()['deploy'])->toBe(str_repeat('a', 255));
 });
 
-it('sends the name of the host that runs the process when the config holds no server', function (): void {
-    Config::set('nightwatch.server');
+it('leaves a record that another provider creates before the package boots without a deployment', function (): void {
+    $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
+    $ingest = new RecordingIngest;
 
-    expect(recordOfBootedProcess()['server'])->toBe(gethostname());
+    $this->bootWithNightwatch(['deployment' => null], fn () => reportThroughNightwatch($ingest));
+
+    expect($ingest->buffered[0]['deploy'])->toBe('');
+});
+
+it("boots the application and logs a warning when Nightwatch's state is not where the package reads it", function (): void {
+    $_SERVER['LARAVEL_CLOUD_DEPLOY_UUID'] = 'deploy-a1b2';
+    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null]);
+    $nightwatch = resolve(Core::class);
+    unset($nightwatch->executionState);
+
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('nightwatch.deployment_unset', Mockery::on(fn (array $context): bool => $context['reason'] === 'lookup_failed' && str_contains((string) $context['exception'], 'executionState')));
+
+    new ProcessDeployment()->giveTo($nightwatch);
+});
+
+it('boots the application even when the logger fails', function (): void {
+    $this->bootWithNightwatch(['enabled' => false, 'deployment' => null]);
+    $nightwatch = resolve(Core::class);
+    unset($nightwatch->executionState);
+    Log::shouldReceive('warning')->andThrow(new RuntimeException('Disk full'));
+
+    new ProcessDeployment()->giveTo($nightwatch);
+})->throwsNoExceptions();
+
+it('sends the name of the host that runs the process when the config holds no server', function (): void {
+    expect(recordOfBootedApplication(['server' => null])['server'])->toBe(gethostname());
 });
