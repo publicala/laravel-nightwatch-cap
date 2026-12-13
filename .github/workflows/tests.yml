@@ -47,8 +47,8 @@ jobs:
           - { php: '8.4', laravel: '12.*', nightwatch: '^1.30' }
           - { php: '8.5', laravel: '13.*', nightwatch: '^1.30' }
           # The oldest release of each major and of Nightwatch the package supports.
-          - { php: '8.4', laravel: '12.61.*', nightwatch: '1.30.0' }
-          - { php: '8.4', laravel: '13.0.*', nightwatch: '1.30.0' }
+          - { php: '8.4', laravel: '12.61.*', nightwatch: '1.30.4' }
+          - { php: '8.4', laravel: '13.0.*', nightwatch: '1.30.4' }
     env:
       # Older pinned releases can carry a security advisory. The package supports
       # what its users run, so test them anyway.
