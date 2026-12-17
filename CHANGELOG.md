@@ -4,6 +4,12 @@ All notable changes to `publicala/laravel-nightwatch-cap`.
 
 The top `## ` header is always the most recent version (`## vX.Y.Z`, exact), and that header is the source of truth the release workflow reads. Adding a new top block to this file is what cuts a release.
 
+## v0.5.1
+
+### Changed
+
+- Package contributors now use PHPStan 2.4 or later in the 2.x series. Applications that use the package need no changes.
+
 ## v0.5.0
 
 ### Fixed
